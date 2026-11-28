@@ -71,7 +71,6 @@ select = [
     "RUF",  # ruff's own rules
 ]
 ignore = [
-    "E402",    # Module level import not at top of file.
     "E501",    # Line too long. Format covers this.
     "PT006",   # Opinions about types for pytest.parametrize
     "PT007",   # Opinions about types for pytest.parametrize
