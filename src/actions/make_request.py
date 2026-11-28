@@ -12,20 +12,23 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import json
+from urllib.parse import urlsplit, urlunsplit
+
+import httpx2
 
 from soar_sdk.action_results import MakeRequestOutput
 from soar_sdk.exceptions import ActionFailure
 from soar_sdk.params import MakeRequestParams
 
-from ..app import Asset, app
+from ..asset import Asset
 from ..helper import make_request
 
 
-@app.make_request()
 def talos_make_request(params: MakeRequestParams, asset: Asset) -> MakeRequestOutput:
     """Send a generic HTTP request to the configured Cisco Talos API host."""
     endpoint = params.endpoint.strip()
-    if not endpoint or endpoint.startswith(("http://", "https://", "//")):
+    parts = urlsplit(endpoint)
+    if not endpoint or parts.scheme or parts.netloc:
         raise ActionFailure(
             "Endpoint must be a relative path on the configured Talos API host."
         )
@@ -42,12 +45,18 @@ def talos_make_request(params: MakeRequestParams, asset: Asset) -> MakeRequestOu
         try:
             query = json.loads(params.query_parameters)
         except json.JSONDecodeError:
-            endpoint = f"{endpoint}?{params.query_parameters.lstrip('?')}"
+            query = httpx2.QueryParams(params.query_parameters.lstrip("?"))
         else:
             if not isinstance(query, dict):
                 raise ActionFailure(
                     "Query parameters must be a JSON object or query string."
                 )
+
+        query = (
+            httpx2.QueryParams(parts.query).multi_items()
+            + httpx2.QueryParams(query).multi_items()
+        )
+        endpoint = urlunsplit(parts._replace(query="", fragment=""))
 
     body = None
     content = None

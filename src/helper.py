@@ -14,41 +14,21 @@
 import ipaddress
 import json
 import re
-import ssl
-import tempfile
-from pathlib import Path
+import time
 from urllib.parse import urlparse
 
-import httpx
+import httpx2
+from soar_sdk.exceptions import ActionFailure
+
+from .certificates import certificate_preflight, make_client, raise_if_revoked
+from .runtime import app_info, legacy_state
 
 REPUTATION_ENDPOINT = "/Talos.Service.URS/QueryReputationV3"
 TAXONOMY_ENDPOINT = "/Talos.Service.TTS/QueryTaxonomyCatalogs"
-
-
-def make_client(asset, verify_ssl=None):
-    cert_pem = (
-        "-----BEGIN CERTIFICATE-----\n"  # pragma: allowlist secret
-        + "\n".join(
-            asset.certificate[i : i + 64] for i in range(0, len(asset.certificate), 64)
-        )
-        + "\n-----END CERTIFICATE-----\n"
-    )
-    key_pem = (
-        "-----BEGIN RSA PRIVATE KEY-----\n"  # pragma: allowlist secret
-        + "\n".join(asset.key[i : i + 64] for i in range(0, len(asset.key), 64))
-        + "\n-----END RSA PRIVATE KEY-----\n"  # pragma: allowlist secret
-    )
-    with tempfile.TemporaryDirectory() as directory:
-        cert_path = Path(directory) / "client.pem"
-        key_path = Path(directory) / "client.key"
-        cert_path.write_text(cert_pem)
-        key_path.write_text(key_pem)
-        context = ssl.create_default_context()
-        should_verify = asset.verify_server_cert if verify_ssl is None else verify_ssl
-        context.check_hostname = bool(should_verify)
-        context.verify_mode = ssl.CERT_REQUIRED if should_verify else ssl.CERT_NONE
-        context.load_cert_chain(str(cert_path), str(key_path))
-        return context
+REQUEST_TIMEOUT = 5.0
+MAX_CONNECTION_ATTEMPTS = 10
+MAX_RESPONSE_ATTEMPTS = 3
+RETRYABLE_GRPC_CODES = {"2", "4", "8", "9", "13", "14"}
 
 
 def make_request(
@@ -59,50 +39,194 @@ def make_request(
     query=None,
     body=None,
     content=None,
-    timeout=5.0,
+    timeout=REQUEST_TIMEOUT,
     verify_ssl=None,
 ):
+    certificate_preflight(asset)
     context = make_client(asset, verify_ssl=verify_ssl)
-    with httpx.Client(verify=context, http2=True, timeout=timeout) as client:
-        return client.request(
-            method.upper(),
-            asset.base_url.rstrip("/") + "/" + endpoint.lstrip("/"),
-            headers=headers,
-            params=query,
-            json=body,
-            content=content,
+    try:
+        with httpx2.Client(verify=context, http2=True, timeout=timeout) as client:
+            return client.request(
+                method.upper(),
+                asset.base_url.rstrip("/") + "/" + endpoint.lstrip("/"),
+                headers=headers,
+                params=query,
+                json=body,
+                content=content,
+            )
+    except httpx2.TransportError as exc:
+        raise_if_revoked(asset, exc)
+        raise
+
+
+def parse_response(response):
+    if not 200 <= response.status_code < 399:
+        raise ActionFailure(
+            f"Error from server. Status Code: {response.status_code}. Data from server: {response.text}"
         )
-
-
-def request(asset, endpoint, payload):
-    response = make_request(asset, endpoint, body=payload)
-    if "json" not in response.headers.get("content-type", ""):
-        text = response.text.strip()
-        raise RuntimeError(
-            f"Status Code: {response.status_code}. Data from server:\n{text}"
+    if response.headers.get("grpc-status", "0") != "0":
+        raise ActionFailure(
+            f"Talos returned grpc-status {response.headers['grpc-status']}: "
+            f"{response.headers.get('grpc-message', 'Request failed')}"
+        )
+    if "json" not in response.headers.get("content-type", "").lower():
+        raise ActionFailure(
+            f"Status Code: {response.status_code}. Data from server: {response.text.strip()}"
         )
     try:
         data = response.json()
     except json.JSONDecodeError as exc:
-        raise RuntimeError(f"Unable to parse JSON response: {exc}") from exc
-    if response.status_code >= 399:
-        raise RuntimeError(
-            f"Error from server. Status Code: {response.status_code} Data from server: {response.text}"
-        )
+        raise ActionFailure(f"Unable to parse JSON response: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ActionFailure("Talos returned an invalid JSON response object.")
     return data
 
 
-def app_info(soar):
+def request(asset, endpoint, payload):
+    """Retry only the read-only Talos queries, bounded by attempts and elapsed time."""
+    deadline = time.monotonic() + REQUEST_TIMEOUT
+    connection_attempts = 0
+    response_attempts = 0
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ActionFailure("Talos request exceeded its five-second retry budget.")
+        try:
+            response = make_request(asset, endpoint, body=payload, timeout=remaining)
+        except httpx2.TransportError as exc:
+            connection_attempts += 1
+            if connection_attempts >= MAX_CONNECTION_ATTEMPTS:
+                raise ActionFailure(f"Error connecting to Talos: {exc}") from exc
+            delay = 0.25 * 2 ** (connection_attempts - 1)
+        else:
+            retryable = (
+                response.status_code == 503
+                or response.headers.get("grpc-status", "0") in RETRYABLE_GRPC_CODES
+            )
+            if not retryable:
+                return parse_response(response)
+            response_attempts += 1
+            if response_attempts >= MAX_RESPONSE_ATTEMPTS:
+                raise ActionFailure(
+                    f"Talos request failed after {response_attempts} response attempts: "
+                    f"HTTP {response.status_code}, grpc-status {response.headers.get('grpc-status', '0')}."
+                )
+            delay = 0.25 * 2 ** (response_attempts - 1)
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(delay, remaining))
+
+
+def taxonomy_version(value):
+    if isinstance(value, bool) or not (
+        isinstance(value, int) or (isinstance(value, str) and value.isdecimal())
+    ):
+        raise ActionFailure("Talos response has no valid taxonomy version.")
+    return int(value)
+
+
+def cached_taxonomy(asset):
+    cached = asset.cache_state.get("talos_taxonomy")
+    if cached is None:
+        old = legacy_state(asset)
+        catalog = old.get("taxonomy")
+        if isinstance(catalog, dict) and isinstance(catalog.get("taxonomies"), dict):
+            cached = {
+                "version": old.get("taxonomy_version"),
+                "taxonomies": catalog["taxonomies"],
+            }
+    if isinstance(cached, dict) and isinstance(cached.get("taxonomies"), dict):
+        try:
+            version = taxonomy_version(cached.get("version"))
+        except ActionFailure:
+            return None
+        return {"version": version, "taxonomies": cached["taxonomies"]}
+    return None
+
+
+def fetch_taxonomy(asset, metadata, *, refresh=False):
+    if not refresh and (cached := cached_taxonomy(asset)) is not None:
+        if "talos_taxonomy" not in asset.cache_state:
+            asset.cache_state["talos_taxonomy"] = cached
+        return cached
+    response = request(asset, TAXONOMY_ENDPOINT, {"app_info": metadata})
+    try:
+        taxonomies = response["catalogs"]["2"]["taxonomies"]
+    except (KeyError, TypeError) as exc:
+        raise ActionFailure("Talos returned an invalid taxonomy catalog.") from exc
+    if not isinstance(taxonomies, dict):
+        raise ActionFailure("Talos returned an invalid taxonomy catalog.")
+    cached = {
+        "version": taxonomy_version(response.get("version")),
+        "taxonomies": taxonomies,
+    }
+    asset.cache_state["talos_taxonomy"] = cached
+    return cached
+
+
+def reputation_tags(response):
+    try:
+        results = response["results"]
+        if not isinstance(results, list) or not results:
+            raise ValueError("No reputation results returned")
+        tags = []
+        for result in results:
+            url_results = result["results"]
+            if not isinstance(url_results, list) or not url_results:
+                raise ValueError("No reputation results returned")
+            for url_result in url_results:
+                context_tags = url_result["context_tags"]
+                if not isinstance(context_tags, list) or any(
+                    not isinstance(tag, dict)
+                    or "taxonomy_id" not in tag
+                    or "taxonomy_entry_id" not in tag
+                    for tag in context_tags
+                ):
+                    raise ValueError("Invalid reputation context tags")
+                tags.extend(context_tags)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ActionFailure(
+            "Talos returned missing or invalid reputation results."
+        ) from exc
+    return tags
+
+
+def classify_tags(taxonomy, tags):
+    threat_level = ""
+    threat_categories = []
+    aup_categories = []
+    for tag in tags:
+        tax_id, entry_id = str(tag["taxonomy_id"]), str(tag["taxonomy_entry_id"])
+        tax = taxonomy.get(tax_id)
+        if tax is None:
+            continue
+        if not isinstance(tax, dict):
+            raise ActionFailure(f"Talos returned an invalid taxonomy {tax_id}.")
+        if not tax.get("is_avail"):
+            continue
+        try:
+            category = tax["name"]["en-us"]["text"]
+            name = tax["entries"][entry_id]["name"]["en-us"]["text"]
+            if not isinstance(category, str) or not isinstance(name, str):
+                raise TypeError("Category names must be strings")
+        except (KeyError, TypeError) as exc:
+            raise ActionFailure(
+                f"Talos taxonomy has no usable entry {tax_id}/{entry_id}."
+            ) from exc
+        if category == "Threat Levels":
+            threat_level = name
+        elif category == "Threat Categories":
+            threat_categories.append(name)
+        elif category == "Acceptable Use Policy Categories":
+            aup_categories.append(name)
     return {
-        "product_family": "splunk",
-        "product_id": "soar",
-        "device_id": str(soar.get_asset_id()),
-        "product_version": "1.0.17",
-        "perf_testing": False,
+        "Threat_Level": threat_level,
+        "Threat_Categories": ", ".join(dict.fromkeys(threat_categories)),
+        "AUP": ", ".join(dict.fromkeys(aup_categories)),
     }
 
 
-def reputation(asset, soar, observable, kind):
+def reputation(asset, observable, kind):
     if kind == "ip":
         try:
             address = ipaddress.ip_address(observable)
@@ -132,35 +256,15 @@ def reputation(asset, soar, observable, kind):
             )
         urls = [{"raw_url": observable}]
 
-    metadata = app_info(soar)
-    taxonomy_response = request(asset, TAXONOMY_ENDPOINT, {"app_info": metadata})
-    taxonomy = taxonomy_response["catalogs"]["2"]["taxonomies"]
+    metadata = app_info(asset)
+    catalog = fetch_taxonomy(asset, metadata)
     response = request(asset, REPUTATION_ENDPOINT, {"urls": urls, "app_info": metadata})
-    threat_level = ""
-    threat_categories = []
-    aup_categories = []
-    for result in response.get("results", []):
-        for url_result in result.get("results", []):
-            for tag in url_result.get("context_tags", []):
-                tax_id, entry_id = (
-                    str(tag["taxonomy_id"]),
-                    str(tag["taxonomy_entry_id"]),
-                )
-                tax = taxonomy.get(tax_id)
-                if not tax or not tax.get("is_avail"):
-                    continue
-                category = tax["name"]["en-us"]["text"]
-                entry = tax["entries"][entry_id]
-                name = entry["name"]["en-us"]["text"]
-                if category == "Threat Levels":
-                    threat_level = name
-                elif category == "Threat Categories":
-                    threat_categories.append(name)
-                elif category == "Acceptable Use Policy Categories":
-                    aup_categories.append(name)
-    return {
-        "Observable": observable,
-        "Threat_Level": threat_level,
-        "Threat_Categories": ", ".join(threat_categories),
-        "AUP": ", ".join(aup_categories),
-    }
+    tags = reputation_tags(response)
+    version = taxonomy_version(response.get("taxonomy_map_version"))
+    if version > catalog["version"]:
+        catalog = fetch_taxonomy(asset, metadata, refresh=True)
+        if version > catalog["version"]:
+            raise ActionFailure(
+                "Talos taxonomy catalog is older than the reputation map."
+            )
+    return {"Observable": observable, **classify_tags(catalog["taxonomies"], tags)}

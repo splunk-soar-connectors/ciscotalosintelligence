@@ -11,4 +11,41 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-from . import domain_reputation, ip_reputation, make_request, url_reputation  # noqa: F401
+from soar_sdk.app import App
+
+from ..summary import ReputationSummary
+
+from .domain_reputation import domain_reputation
+from .ip_reputation import ip_reputation
+from .make_request import talos_make_request
+from .url_reputation import url_reputation
+
+
+def register_actions(app: App) -> App:
+    """Register the Talos action handlers on the supplied app."""
+    app.register_action(
+        action=domain_reputation,
+        description="Look up Cisco Talos threat intelligence for a given domain",
+        action_type="investigate",
+        read_only=True,
+        summary_type=ReputationSummary,
+        verbose="Provides intelligence about a domain, so you can take appropriate actions against untrusted or unwanted resources.",
+    )
+    app.register_action(
+        action=ip_reputation,
+        description="Look up Cisco Talos threat intelligence for a given IP address",
+        action_type="investigate",
+        read_only=True,
+        summary_type=ReputationSummary,
+        verbose="Provides intelligence about an IP, so you can take appropriate actions against untrusted or unwanted resources.",
+    )
+    app.make_request()(talos_make_request)
+    app.register_action(
+        action=url_reputation,
+        description="Look up Cisco Talos threat intelligence for a given URL",
+        action_type="investigate",
+        read_only=True,
+        summary_type=ReputationSummary,
+        verbose="Provides intelligence about a URL, so you can take appropriate actions against untrusted or unwanted resources.",
+    )
+    return app

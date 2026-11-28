@@ -15,8 +15,9 @@ from soar_sdk.abstract import SOARClient
 from soar_sdk.action_results import ActionOutput
 from soar_sdk.params import Param, Params
 
-from ..app import Asset, app
+from ..asset import Asset
 from ..helper import reputation
+from ..summary import ReputationSummary
 
 
 class DomainReputationParams(Params):
@@ -32,15 +33,11 @@ class DomainReputationOutput(ActionOutput):
     AUP: str
 
 
-@app.action(
-    description="Look up Cisco Talos threat intelligence for a given domain",
-    action_type="investigate",
-    read_only=True,
-    verbose="Provides intelligence about a domain, so you can take appropriate actions against untrusted or unwanted resources.",
-)
 def domain_reputation(
-    params: DomainReputationParams, soar: SOARClient, asset: Asset
+    params: DomainReputationParams, soar: SOARClient[ReputationSummary], asset: Asset
 ) -> DomainReputationOutput:
-    result = reputation(asset, soar, params.domain, "domain")
-    soar.set_message(f"{params.domain} has a {result['Threat_Level']} threat level")
+    result = reputation(asset, params.domain, "domain")
+    message = f"{params.domain} has a {result['Threat_Level']} threat level"
+    soar.set_summary(ReputationSummary(message=message))
+    soar.set_message(message)
     return DomainReputationOutput(**result)

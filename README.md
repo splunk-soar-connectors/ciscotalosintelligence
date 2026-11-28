@@ -20,6 +20,14 @@ For additional details, see the [Cisco Talos Intelligence article](https://docs.
 
 **Note:** The Cisco Talos Intelligence asset is already configured in your Splunk SOAR (Cloud) deployment.
 
+### TLS certificate trust
+
+The client certificate and private key authenticate the asset to Talos. Server certificate verification remains enabled by default.
+
+When verification is enabled, the connector preserves legacy Talos CA selection: `SSL_CERT_FILE`, then `SSL_CERT_DIR`, then the `certifi` CA bundle. An explicitly configured, unreadable CA file fails the action rather than silently falling back. Disabling server verification does not bypass client-certificate validity checks.
+
+The reputation actions retain `action_result.summary.message` alongside the SDK action message. Existing reputation data paths are unchanged.
+
 ### Configuration variables
 
 This table lists the configuration variables required to operate Cisco Talos Intelligence. These variables are specified when configuring a Talos Intelligence asset in Splunk SOAR.
@@ -87,6 +95,7 @@ action_result.data.\*.Observable | string | | |
 action_result.data.\*.Threat_Level | string | | |
 action_result.data.\*.Threat_Categories | string | | |
 action_result.data.\*.AUP | string | | |
+action_result.summary.message | string | | |
 summary.total_objects | numeric | | 1 |
 summary.total_objects_successful | numeric | | 1 |
 
@@ -116,6 +125,7 @@ action_result.data.\*.Observable | string | | |
 action_result.data.\*.Threat_Level | string | | |
 action_result.data.\*.Threat_Categories | string | | |
 action_result.data.\*.AUP | string | | |
+action_result.summary.message | string | | |
 summary.total_objects | numeric | | 1 |
 summary.total_objects_successful | numeric | | 1 |
 
@@ -184,6 +194,7 @@ action_result.data.\*.Observable | string | | |
 action_result.data.\*.Threat_Level | string | | |
 action_result.data.\*.Threat_Categories | string | | |
 action_result.data.\*.AUP | string | | |
+action_result.summary.message | string | | |
 summary.total_objects | numeric | | 1 |
 summary.total_objects_successful | numeric | | 1 |
 

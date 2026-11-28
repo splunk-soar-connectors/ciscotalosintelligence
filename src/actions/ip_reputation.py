@@ -15,8 +15,9 @@ from soar_sdk.abstract import SOARClient
 from soar_sdk.action_results import ActionOutput
 from soar_sdk.params import Param, Params
 
-from ..app import Asset, app
+from ..asset import Asset
 from ..helper import reputation
+from ..summary import ReputationSummary
 
 
 class IpReputationParams(Params):
@@ -32,15 +33,11 @@ class IpReputationOutput(ActionOutput):
     AUP: str
 
 
-@app.action(
-    description="Look up Cisco Talos threat intelligence for a given IP address",
-    action_type="investigate",
-    read_only=True,
-    verbose="Provides intelligence about an IP, so you can take appropriate actions against untrusted or unwanted resources.",
-)
 def ip_reputation(
-    params: IpReputationParams, soar: SOARClient, asset: Asset
+    params: IpReputationParams, soar: SOARClient[ReputationSummary], asset: Asset
 ) -> IpReputationOutput:
-    result = reputation(asset, soar, params.ip, "ip")
-    soar.set_message(f"{params.ip} has a {result['Threat_Level']} threat level")
+    result = reputation(asset, params.ip, "ip")
+    message = f"{params.ip} has a {result['Threat_Level']} threat level"
+    soar.set_summary(ReputationSummary(message=message))
+    soar.set_message(message)
     return IpReputationOutput(**result)
