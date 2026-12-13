@@ -15,7 +15,6 @@ from unittest.mock import Mock
 
 import httpx2
 import pytest
-from soar_sdk.params import MakeRequestParams
 from soar_sdk.exceptions import ActionFailure
 
 from src.actions import make_request as action
@@ -36,7 +35,7 @@ def test_generic_queries_preserve_existing_and_repeated_values(
     call = Mock(return_value=httpx2.Response(200, json={}))
     monkeypatch.setattr(action, "make_request", call)
     action.talos_make_request(
-        MakeRequestParams(
+        action.TalosMakeRequestParams(
             http_method="GET", endpoint="/test?first=1#fragment", query_parameters=query
         ),
         asset,
@@ -60,6 +59,6 @@ def test_generic_endpoints_cannot_change_destination(asset, monkeypatch, endpoin
     monkeypatch.setattr(action, "make_request", call)
     with pytest.raises(ActionFailure, match="relative path"):
         action.talos_make_request(
-            MakeRequestParams(http_method="GET", endpoint=endpoint), asset
+            action.TalosMakeRequestParams(http_method="GET", endpoint=endpoint), asset
         )
     call.assert_not_called()

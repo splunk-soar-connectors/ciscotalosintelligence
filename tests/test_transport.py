@@ -16,11 +16,11 @@ from unittest.mock import Mock
 
 import httpx2
 import pytest
-from soar_sdk.params import MakeRequestParams
 from soar_sdk.exceptions import ActionFailure
 
 from src import helper
 from src.actions import make_request as request_module
+from src.app import create_cisco_talos_intelligence_app
 
 
 @pytest.mark.parametrize(
@@ -80,8 +80,51 @@ def test_generic_request_preserves_sdk_output(asset, monkeypatch):
     call = Mock(return_value=response)
     monkeypatch.setattr(request_module, "make_request", call)
     output = request_module.talos_make_request(
-        MakeRequestParams(http_method="POST", endpoint="/test", body='{"probe":true}'),
+        request_module.TalosMakeRequestParams(
+            http_method="POST", endpoint="/test", body='{"probe":true}'
+        ),
         asset,
     )
     assert output.model_dump() == {"status_code": 200, "response_body": '{"ok":true}'}
     assert call.call_args.kwargs["body"] == {"probe": True}
+
+
+@pytest.mark.parametrize(("params", "expected"), [({}, 5), ({"timeout": 2}, 2)])
+def test_generic_request_uses_default_only_when_timeout_is_omitted(
+    asset, monkeypatch, params, expected
+):
+    call = Mock(return_value=httpx2.Response(404, text="Not found"))
+    monkeypatch.setattr(request_module, "make_request", call)
+    app = create_cisco_talos_intelligence_app()
+    action = app.get_actions()["make_request"]
+    assert action({"http_method": "get", "endpoint": "/test", **params}, asset=asset)
+    assert call.call_args.kwargs["timeout"] == expected
+    assert call.call_args.kwargs["method"] == "GET"
+    result = app.actions_manager.get_action_results()[-1]
+    assert result.get_data() == [{"status_code": 404, "response_body": "Not found"}]
+
+
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [
+        ({"timeout": 0}, "Timeout must be a positive"),
+        ({"timeout": -1}, "Timeout must be a positive"),
+        ({"http_method": "CUSTOM"}, "HTTP method must be one of"),
+        (
+            {"headers": '{"Accept": 1}'},
+            "Headers must be a JSON object with string values",
+        ),
+    ],
+)
+def test_generic_request_rejects_invalid_inputs_before_sending(
+    asset, monkeypatch, params, message
+):
+    call = Mock()
+    monkeypatch.setattr(request_module, "make_request", call)
+    app = create_cisco_talos_intelligence_app()
+    action = app.get_actions()["make_request"]
+    assert not action(
+        {"http_method": "GET", "endpoint": "/test", **params}, asset=asset
+    )
+    assert message in app.actions_manager.get_action_results()[-1].get_message()
+    call.assert_not_called()

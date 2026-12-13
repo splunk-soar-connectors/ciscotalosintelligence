@@ -143,12 +143,12 @@ Read only: **False**
 PARAMETER | REQUIRED | DESCRIPTION | TYPE | CONTAINS
 --------- | -------- | ----------- | ---- | --------
 **http_method** | required | The HTTP method to use for the request. | string | |
-**endpoint** | required | The endpoint to send the request to. | string | |
-**headers** | optional | The headers to send with the request (JSON object). An example is {'Content-Type': 'application/json'} | string | |
+**endpoint** | required | Path relative to the configured Talos API host. | string | |
+**headers** | optional | Request headers as a JSON object with string values, for example `{"Content-Type": "application/json"}`. | string | |
 **query_parameters** | optional | Parameters to append to the URL (JSON object or query string). An example is ?key=value&key2=value2 | string | |
-**body** | optional | The body to send with the request (JSON object). An example is {'key': 'value', 'key2': 'value2'} | string | |
-**timeout** | optional | The timeout for the request in seconds. | numeric | |
-**verify_ssl** | optional | Whether to verify the SSL certificate. Default is True. | boolean | |
+**body** | optional | Request body as JSON, for example `{"key": "value"}`, or raw text. | string | |
+**timeout** | optional | Positive request timeout in seconds. Defaults to five seconds. | numeric | |
+**verify_ssl** | optional | Verify the server certificate for this request. Defaults to true independently of the asset setting. | boolean | |
 
 #### Action Output
 

@@ -14,7 +14,7 @@
 from soar_sdk.abstract import SOARClient
 
 from .asset import Asset
-from .helper import REPUTATION_ENDPOINT, app_info, request
+from .helper import REPUTATION_ENDPOINT, TAXONOMY_CACHE_KEY, app_info, request
 
 
 def run_test_connectivity(soar: SOARClient, asset: Asset) -> None:
@@ -26,3 +26,5 @@ def run_test_connectivity(soar: SOARClient, asset: Asset) -> None:
         REPUTATION_ENDPOINT,
         {"urls": [{"raw_url": "cisco.com"}], "app_info": metadata},
     )
+    # Keep the key so a later lookup cannot reload the invalidated legacy catalog.
+    asset.cache_state[TAXONOMY_CACHE_KEY] = None

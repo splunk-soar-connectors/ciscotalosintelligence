@@ -17,6 +17,7 @@ from unittest.mock import Mock
 import pytest
 from soar_sdk.exceptions import ActionFailure
 
+from src import helper
 from src.app import app, create_cisco_talos_intelligence_app
 from src.test_connectivity import run_test_connectivity
 
@@ -55,8 +56,8 @@ def test_registered_reputation_actions_preserve_parameter_and_result_contract(
 ):
     module = import_module(f"src.actions.{kind}_reputation")
     registered = app.get_actions()[f"{kind}_reputation"]
-    parameter = registered.params_class.model_fields[kind]
-    assert parameter.json_schema_extra["cef_types"] == cef_types
+    parameter = registered.meta.model_dump()["parameters"][kind]
+    assert parameter["contains"] == cef_types
     params = registered.params_class(**{kind: observable})
     result = {
         "Observable": observable,
@@ -75,13 +76,31 @@ def test_registered_reputation_actions_preserve_parameter_and_result_contract(
     assert soar.set_summary.call_args.args[0].model_dump() == {"message": message}
 
 
-def test_connectivity_preserves_talos_probe(asset, monkeypatch):
+@pytest.mark.parametrize("probe_succeeds", [True, False])
+def test_connectivity_preserves_talos_probe(
+    asset, backend, monkeypatch, probe_succeeds
+):
     module = import_module("src.test_connectivity")
-    call = Mock()
+    legacy_catalog = {"version": 3, "taxonomies": {}}
+    backend.save_state(
+        {"taxonomy": {"taxonomies": {}}, "taxonomy_version": legacy_catalog["version"]}
+    )
+    assert helper.cached_taxonomy(asset) == legacy_catalog
+    asset.auth_state["invalid_certificates"] = {"1": {"reason": "revoked"}}
+    call = Mock(
+        side_effect=None if probe_succeeds else ActionFailure("Talos unavailable")
+    )
     monkeypatch.setattr(module, "request", call)
     soar = Mock()
-    soar.get_asset_id.return_value = "42"
-    run_test_connectivity(soar, asset)
+    if probe_succeeds:
+        run_test_connectivity(soar, asset)
+        assert helper.cached_taxonomy(asset) is None
+        assert backend.load_state()["taxonomy_version"] == 3
+    else:
+        with pytest.raises(ActionFailure, match="Talos unavailable"):
+            run_test_connectivity(soar, asset)
+        assert helper.cached_taxonomy(asset) == legacy_catalog
+    assert asset.auth_state["invalid_certificates"] == {"1": {"reason": "revoked"}}
     assert call.call_args.args[1] == "/Talos.Service.URS/QueryReputationV3"
     payload = call.call_args.args[2]
     assert payload["urls"] == [{"raw_url": "cisco.com"}]
@@ -120,5 +139,19 @@ def test_sdk_emits_legacy_summary_and_data_on_success_only(
     assert success.get_message() == message
     assert not action(params, asset=asset)
     failure = application.actions_manager.get_action_results()[-1]
+    assert failure.get_param() == {kind: observable}
+    assert not failure.get_data()
     assert not failure.get_summary()
     assert "Talos unavailable" in failure.get_message()
+
+
+@pytest.mark.parametrize(
+    ("kind", "observable"), [("ip", "bad"), ("domain", "a/b"), ("url", "example.com")]
+)
+def test_reputation_validation_preserves_failed_indicator(asset, kind, observable):
+    application = create_cisco_talos_intelligence_app()
+    action = application.get_actions()[f"{kind}_reputation"]
+    assert not action(action.params_class(**{kind: observable}), asset=asset)
+    failure = application.actions_manager.get_action_results()[-1]
+    assert failure.get_param() == {kind: observable}
+    assert failure.get_message().startswith(f"{observable} is not a valid")

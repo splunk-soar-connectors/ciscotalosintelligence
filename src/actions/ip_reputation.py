@@ -12,7 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
-from soar_sdk.action_results import ActionOutput
+from soar_sdk.action_results import ActionOutput, ActionResult
+from soar_sdk.exceptions import ActionFailure
 from soar_sdk.params import Param, Params
 
 from ..asset import Asset
@@ -35,8 +36,13 @@ class IpReputationOutput(ActionOutput):
 
 def ip_reputation(
     params: IpReputationParams, soar: SOARClient[ReputationSummary], asset: Asset
-) -> IpReputationOutput:
-    result = reputation(asset, params.ip, "ip")
+):
+    try:
+        result = reputation(asset, params.ip, "ip")
+    except ActionFailure as exc:
+        return ActionResult(
+            status=False, message=exc.message, param=params.model_dump()
+        )
     message = f"{params.ip} has a {result['Threat_Level']} threat level"
     soar.set_summary(ReputationSummary(message=message))
     soar.set_message(message)

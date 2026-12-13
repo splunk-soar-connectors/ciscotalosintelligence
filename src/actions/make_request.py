@@ -18,16 +18,60 @@ import httpx2
 
 from soar_sdk.action_results import MakeRequestOutput
 from soar_sdk.exceptions import ActionFailure
-from soar_sdk.params import MakeRequestParams
+from soar_sdk.params import MakeRequestParams, Param
 
 from ..asset import Asset
-from ..helper import make_request
+from ..helper import REQUEST_TIMEOUT, make_request
 
 
-def talos_make_request(params: MakeRequestParams, asset: Asset) -> MakeRequestOutput:
+HTTP_METHODS = ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"]
+
+
+class TalosMakeRequestParams(MakeRequestParams):
+    http_method: str = Param(
+        description="The HTTP method to use for the request.",
+        required=True,
+        value_list=HTTP_METHODS,
+    )
+    endpoint: str = Param(
+        description="Path relative to the configured Talos API host.", required=True
+    )
+    headers: str = Param(
+        description='Request headers as a JSON object with string values, for example `{"Content-Type": "application/json"}`.',
+        required=False,
+    )
+    body: str = Param(
+        description='Request body as JSON, for example `{"key": "value"}`, or raw text.',
+        required=False,
+    )
+    timeout: int = Param(
+        description="Positive request timeout in seconds. Defaults to five seconds.",
+        required=False,
+    )
+    verify_ssl: bool = Param(
+        description="Verify the server certificate for this request. Defaults to true independently of the asset setting.",
+        required=False,
+        default=True,
+    )
+
+
+def talos_make_request(
+    params: TalosMakeRequestParams, asset: Asset
+) -> MakeRequestOutput:
     """Send a generic HTTP request to the configured Cisco Talos API host."""
+    method = params.http_method.upper()
+    if method not in HTTP_METHODS:
+        raise ActionFailure(f"HTTP method must be one of {', '.join(HTTP_METHODS)}.")
+
+    timeout = REQUEST_TIMEOUT if params.timeout is None else params.timeout
+    if timeout <= 0:
+        raise ActionFailure("Timeout must be a positive number of seconds.")
+
     endpoint = params.endpoint.strip()
-    parts = urlsplit(endpoint)
+    try:
+        parts = urlsplit(endpoint)
+    except ValueError as exc:
+        raise ActionFailure("Invalid endpoint path.") from exc
     if not endpoint or parts.scheme or parts.netloc:
         raise ActionFailure(
             "Endpoint must be a relative path on the configured Talos API host."
@@ -37,8 +81,10 @@ def talos_make_request(params: MakeRequestParams, asset: Asset) -> MakeRequestOu
         headers = json.loads(params.headers) if params.headers else {}
     except json.JSONDecodeError as exc:
         raise ActionFailure(f"Invalid JSON headers: {exc}") from exc
-    if not isinstance(headers, dict):
-        raise ActionFailure("Headers must be a JSON object.")
+    if not isinstance(headers, dict) or any(
+        not isinstance(value, str) for value in headers.values()
+    ):
+        raise ActionFailure("Headers must be a JSON object with string values.")
 
     query = None
     if params.query_parameters:
@@ -66,17 +112,22 @@ def talos_make_request(params: MakeRequestParams, asset: Asset) -> MakeRequestOu
         except json.JSONDecodeError:
             content = params.body
 
-    response = make_request(
-        asset,
-        endpoint,
-        method=params.http_method,
-        headers=headers,
-        query=query,
-        body=body,
-        content=content,
-        timeout=params.timeout or 5,
-        verify_ssl=params.verify_ssl,
-    )
+    try:
+        response = make_request(
+            asset,
+            endpoint,
+            method=method,
+            headers=headers,
+            query=query,
+            body=body,
+            content=content,
+            timeout=timeout,
+            verify_ssl=params.verify_ssl,
+        )
+    except httpx2.TransportError as exc:
+        raise ActionFailure(f"Talos request failed: {exc}") from exc
+    except UnicodeEncodeError as exc:
+        raise ActionFailure("Unable to encode the request.") from exc
     return MakeRequestOutput(
         status_code=response.status_code, response_body=response.text
     )

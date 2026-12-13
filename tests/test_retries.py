@@ -16,10 +16,9 @@ from unittest.mock import Mock
 import httpx2
 import pytest
 from soar_sdk.exceptions import ActionFailure
-from soar_sdk.params import MakeRequestParams
 
 from src import helper
-from src.actions.make_request import talos_make_request
+from src.actions.make_request import TalosMakeRequestParams, talos_make_request
 
 
 @pytest.mark.parametrize(
@@ -83,6 +82,9 @@ def test_retry_deadline_prevents_another_attempt(asset, monkeypatch):
         httpx2.Response(200, headers={"grpc-status": "3"}, json={}),
         httpx2.Response(200, text="<html>proxy error</html>"),
         httpx2.Response(200, headers={"content-type": "application/json"}, text="{"),
+        httpx2.Response(
+            200, headers={"content-type": "application/json"}, content=b"\xff"
+        ),
     ],
 )
 def test_permanent_failure_is_not_retried(asset, monkeypatch, response):
@@ -96,8 +98,8 @@ def test_permanent_failure_is_not_retried(asset, monkeypatch, response):
 def test_generic_mutating_requests_are_not_retried(asset, monkeypatch):
     call = Mock(side_effect=httpx2.ConnectError("offline"))
     monkeypatch.setattr(httpx2.Client, "request", call)
-    with pytest.raises(httpx2.ConnectError):
+    with pytest.raises(ActionFailure, match="Talos request failed: offline"):
         talos_make_request(
-            MakeRequestParams(http_method="POST", endpoint="/test"), asset
+            TalosMakeRequestParams(http_method="POST", endpoint="/test"), asset
         )
     call.assert_called_once()

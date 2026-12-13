@@ -178,7 +178,7 @@ requires-dist = [
     { name = "certifi", specifier = ">=2026.10.23" },
     { name = "cryptography", specifier = ">=50.0.0" },
     { name = "httpx2", extras = ["http2"], specifier = ">=2.16.2,<3" },
-    { name = "splunk-soar-sdk", specifier = ">=8.0.2,<9" },
+    { name = "splunk-soar-sdk", specifier = ">=10.1.0,<11" },
 ]
 
 [package.metadata.requires-dev]
@@ -1005,7 +1005,7 @@ wheels = [
 
 [[package]]
 name = "splunk-soar-sdk"
-version = "8.0.2"
+version = "10.1.0"
 source = { registry = "https://pypi.python.org/simple" }
 dependencies = [
     { name = "anyio", marker = "(platform_machine == 'arm64' and sys_platform == 'darwin') or (platform_machine == 'x86_64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')" },
@@ -1037,9 +1037,9 @@ dependencies = [
     { name = "typer", marker = "(platform_machine == 'arm64' and sys_platform == 'darwin') or (platform_machine == 'x86_64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')" },
     { name = "urllib3", marker = "(platform_machine == 'arm64' and sys_platform == 'darwin') or (platform_machine == 'x86_64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/79/ae/ef540ebf2b19f474d7890efd5550bdc576188a095639660ae63227faef0d/splunk_soar_sdk-8.0.2.tar.gz", hash = "sha256:7f0cf2c3ba8b46684b36dd486d1b39e7f1a6ead75b5d6f7e49d8124bcd1f6710", size = 1123253, upload-time = "2026-11-25T18:14:16.641Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8e/47/b63ef15e8afcb1f40f53b8dc4020c6f3c92f0a59d9fac97cda3921511448/splunk_soar_sdk-10.1.0.tar.gz", hash = "sha256:a9d2bb8f430251ec9a0281e79026f91daf26d4e1a78bf1fda88544d4585a2a4e", size = 1168599, upload-time = "2026-12-11T00:01:38.776Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/57/5d/00a65020253f116ade5e9c72f774eb1af2e451b1222524a70282b419a8f2/splunk_soar_sdk-8.0.2-py3-none-any.whl", hash = "sha256:7dd09c858cebdfa2dead416a7efe09101b36a18a5a1ce1b8197adefb3cd80c4d", size = 259911, upload-time = "2026-11-25T18:14:15.218Z" },
+    { url = "https://files.pythonhosted.org/packages/30/48/dda8ff5ee479565ab24b8770cb1607d9a1a4c3506a8a14195bf243052632/splunk_soar_sdk-10.1.0-py3-none-any.whl", hash = "sha256:3c716a3a5eaae2d19f9b7f8471b73cd327eedb2941e416ac47ee852683edde63", size = 272071, upload-time = "2026-12-11T00:01:36.936Z" },
 ]
 
 [[package]]

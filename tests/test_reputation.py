@@ -209,6 +209,6 @@ def test_observable_encoding_is_unchanged(asset, monkeypatch, observable, kind, 
 def test_invalid_observable_never_calls_talos(asset, monkeypatch, observable, kind):
     call = Mock()
     monkeypatch.setattr(helper, "request", call)
-    with pytest.raises(ValueError, match="not a valid"):
+    with pytest.raises(ActionFailure, match="not a valid"):
         helper.reputation(asset, observable, kind)
     call.assert_not_called()

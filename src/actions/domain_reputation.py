@@ -12,7 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 from soar_sdk.abstract import SOARClient
-from soar_sdk.action_results import ActionOutput
+from soar_sdk.action_results import ActionOutput, ActionResult
+from soar_sdk.exceptions import ActionFailure
 from soar_sdk.params import Param, Params
 
 from ..asset import Asset
@@ -35,8 +36,13 @@ class DomainReputationOutput(ActionOutput):
 
 def domain_reputation(
     params: DomainReputationParams, soar: SOARClient[ReputationSummary], asset: Asset
-) -> DomainReputationOutput:
-    result = reputation(asset, params.domain, "domain")
+):
+    try:
+        result = reputation(asset, params.domain, "domain")
+    except ActionFailure as exc:
+        return ActionResult(
+            status=False, message=exc.message, param=params.model_dump()
+        )
     message = f"{params.domain} has a {result['Threat_Level']} threat level"
     soar.set_summary(ReputationSummary(message=message))
     soar.set_message(message)

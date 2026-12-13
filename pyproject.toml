@@ -7,7 +7,7 @@ requires-python = ">=3.13, <3.14"
 authors = [
 ]
 dependencies = [
-    "splunk-soar-sdk>=8.0.2,<9",
+    "splunk-soar-sdk>=10.1.0,<11",
     "httpx2[http2]>=2.16.2,<3",
     "cryptography>=50.0.0",
     "certifi>=2026.10.23",

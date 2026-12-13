@@ -25,6 +25,7 @@ from .runtime import app_info, legacy_state
 
 REPUTATION_ENDPOINT = "/Talos.Service.URS/QueryReputationV3"
 TAXONOMY_ENDPOINT = "/Talos.Service.TTS/QueryTaxonomyCatalogs"
+TAXONOMY_CACHE_KEY = "talos_taxonomy"
 REQUEST_TIMEOUT = 5.0
 MAX_CONNECTION_ATTEMPTS = 10
 MAX_RESPONSE_ATTEMPTS = 3
@@ -75,7 +76,7 @@ def parse_response(response):
         )
     try:
         data = response.json()
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise ActionFailure(f"Unable to parse JSON response: {exc}") from exc
     if not isinstance(data, dict):
         raise ActionFailure("Talos returned an invalid JSON response object.")
@@ -83,7 +84,7 @@ def parse_response(response):
 
 
 def request(asset, endpoint, payload):
-    """Retry only the read-only Talos queries, bounded by attempts and elapsed time."""
+    """Cap attempts and start retries only within the retry budget."""
     deadline = time.monotonic() + REQUEST_TIMEOUT
     connection_attempts = 0
     response_attempts = 0
@@ -126,8 +127,10 @@ def taxonomy_version(value):
 
 
 def cached_taxonomy(asset):
-    cached = asset.cache_state.get("talos_taxonomy")
-    if cached is None:
+    try:
+        cached = asset.cache_state[TAXONOMY_CACHE_KEY]
+    except KeyError:
+        cached = None
         old = legacy_state(asset)
         catalog = old.get("taxonomy")
         if isinstance(catalog, dict) and isinstance(catalog.get("taxonomies"), dict):
@@ -146,8 +149,8 @@ def cached_taxonomy(asset):
 
 def fetch_taxonomy(asset, metadata, *, refresh=False):
     if not refresh and (cached := cached_taxonomy(asset)) is not None:
-        if "talos_taxonomy" not in asset.cache_state:
-            asset.cache_state["talos_taxonomy"] = cached
+        if TAXONOMY_CACHE_KEY not in asset.cache_state:
+            asset.cache_state[TAXONOMY_CACHE_KEY] = cached
         return cached
     response = request(asset, TAXONOMY_ENDPOINT, {"app_info": metadata})
     try:
@@ -160,7 +163,7 @@ def fetch_taxonomy(asset, metadata, *, refresh=False):
         "version": taxonomy_version(response.get("version")),
         "taxonomies": taxonomies,
     }
-    asset.cache_state["talos_taxonomy"] = cached
+    asset.cache_state[TAXONOMY_CACHE_KEY] = cached
     return cached
 
 
@@ -231,7 +234,7 @@ def reputation(asset, observable, kind):
         try:
             address = ipaddress.ip_address(observable)
         except ValueError as exc:
-            raise ValueError(
+            raise ActionFailure(
                 f"{observable} is not a valid IPv4 or IPv6 address. Perhaps you meant to use the 'domain reputation' or 'url reputation' action instead of 'ip reputation'?"
             ) from exc
         encoded = (
@@ -244,16 +247,18 @@ def reputation(asset, observable, kind):
         if not re.match(
             r"^(?!-)([A-Za-z0-9-]{1,63}(?<!-)\.)+[A-Za-z]{2,}$", observable
         ):
-            raise ValueError(
+            raise ActionFailure(
                 f"{observable} is not a valid domain name. Perhaps you meant to use the 'ip reputation' or 'url reputation' action instead of 'domain reputation'?"
             )
         urls = [{"raw_url": observable}]
     else:
-        parsed = urlparse(observable)
+        invalid_url_message = f"{observable} is not a valid URL. Perhaps you meant to use the 'ip reputation' or 'domain reputation' action instead of 'url reputation'?"
+        try:
+            parsed = urlparse(observable)
+        except ValueError as exc:
+            raise ActionFailure(invalid_url_message) from exc
         if not (parsed.scheme and parsed.netloc):
-            raise ValueError(
-                f"{observable} is not a valid URL. Perhaps you meant to use the 'ip reputation' or 'domain reputation' action instead of 'url reputation'?"
-            )
+            raise ActionFailure(invalid_url_message)
         urls = [{"raw_url": observable}]
 
     metadata = app_info(asset)

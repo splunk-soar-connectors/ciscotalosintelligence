@@ -15,16 +15,19 @@ from soar_sdk.app import App
 
 from ..summary import ReputationSummary
 
-from .domain_reputation import domain_reputation
-from .ip_reputation import ip_reputation
+from .domain_reputation import DomainReputationOutput, domain_reputation
+from .ip_reputation import IpReputationOutput, ip_reputation
 from .make_request import talos_make_request
-from .url_reputation import url_reputation
+from .url_reputation import UrlReputationOutput, url_reputation
 
 
 def register_actions(app: App) -> App:
     """Register the Talos action handlers on the supplied app."""
+    # The SDK uses explicit output classes for the schema because failures return
+    # ActionResult to preserve the action parameters.
     app.register_action(
         action=domain_reputation,
+        output_class=DomainReputationOutput,
         description="Look up Cisco Talos threat intelligence for a given domain",
         action_type="investigate",
         read_only=True,
@@ -33,6 +36,7 @@ def register_actions(app: App) -> App:
     )
     app.register_action(
         action=ip_reputation,
+        output_class=IpReputationOutput,
         description="Look up Cisco Talos threat intelligence for a given IP address",
         action_type="investigate",
         read_only=True,
@@ -42,6 +46,7 @@ def register_actions(app: App) -> App:
     app.make_request()(talos_make_request)
     app.register_action(
         action=url_reputation,
+        output_class=UrlReputationOutput,
         description="Look up Cisco Talos threat intelligence for a given URL",
         action_type="investigate",
         read_only=True,
