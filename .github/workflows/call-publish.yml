@@ -8,6 +8,8 @@ on:
 jobs:
   call-publish:
     uses: splunk-soar-connectors/.github/.github/workflows/publish.yml@main
+    with:
+      publish_to_splunkbase: false
     secrets:
       splunkbase_user: ${{ secrets.SPLUNKBASE_USER }}
       splunkbase_password: ${{ secrets.SPLUNKBASE_PASSWORD }}
