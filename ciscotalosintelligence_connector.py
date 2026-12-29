@@ -91,8 +91,12 @@ class TalosIntelligenceConnector(BaseConnector):
         }
 
         if self._certificate:
-            invalid_certificate["not_before"] = self._format_datetime(self._certificate.not_valid_before)
-            invalid_certificate["not_after"] = self._format_datetime(self._certificate.not_valid_after)
+            invalid_certificate["not_before"] = self._format_datetime(
+                self._certificate.not_valid_before
+            )
+            invalid_certificate["not_after"] = self._format_datetime(
+                self._certificate.not_valid_after
+            )
 
         self._get_invalid_certificates()[self._certificate_serial_number] = invalid_certificate
 
@@ -160,7 +164,10 @@ class TalosIntelligenceConnector(BaseConnector):
 
             if isinstance(current_error, ssl.SSLError):
                 ssl_reason = str(getattr(current_error, "reason", "")).upper()
-                if ssl_reason == SSL_REVOKED_REASON or SSL_REVOKED_REASON in str(current_error).upper():
+                if (
+                    ssl_reason == SSL_REVOKED_REASON
+                    or SSL_REVOKED_REASON in str(current_error).upper()
+                ):
                     return True
 
             current_error = current_error.__cause__ or current_error.__context__
@@ -169,14 +176,21 @@ class TalosIntelligenceConnector(BaseConnector):
 
     def _handle_revoked_certificate_error(self, action_result):
         self._remember_invalid_certificate("revoked")
-        return RetVal(action_result.set_status(phantom.APP_ERROR, self._get_invalid_certificate_message("revoked")), None)
+        return RetVal(
+            action_result.set_status(
+                phantom.APP_ERROR, self._get_invalid_certificate_message("revoked")
+            ),
+            None,
+        )
 
     def _process_empty_response(self, response, action_result):
         if response.status_code == 200:
             return RetVal(phantom.APP_SUCCESS, {})
 
         return RetVal(
-            action_result.set_status(phantom.APP_ERROR, "Empty response and no information in the header"),
+            action_result.set_status(
+                phantom.APP_ERROR, "Empty response and no information in the header"
+            ),
             None,
         )
 
@@ -216,7 +230,9 @@ class TalosIntelligenceConnector(BaseConnector):
             return RetVal(phantom.APP_SUCCESS, resp_json)
 
         # You should process the error returned in the json
-        message = "Error from server. Status Code: {} Data from server: {}".format(r.status_code, r.text.replace("{", "{{").replace("}", "}}"))
+        message = "Error from server. Status Code: {} Data from server: {}".format(
+            r.status_code, r.text.replace("{", "{{").replace("}", "}}")
+        )
 
         return RetVal(action_result.set_status(phantom.APP_ERROR, message), None)
 
@@ -307,7 +323,9 @@ class TalosIntelligenceConnector(BaseConnector):
             delay = min(delay * 2, 256)
 
             with tempfile.NamedTemporaryFile(mode="w+", delete=False, suffix="test") as temp_file:
-                cert_string = f"-----BEGIN CERTIFICATE-----\n{self._cert}\n-----END CERTIFICATE-----"
+                cert_string = (
+                    f"-----BEGIN CERTIFICATE-----\n{self._cert}\n-----END CERTIFICATE-----"
+                )
                 cert = (
                     f"{cert_string}\n"
                     "-----BEGIN RSA PRIVATE KEY-----\n"  # pragma: allowlist secret
@@ -367,7 +385,9 @@ class TalosIntelligenceConnector(BaseConnector):
         self._appinfo["perf_testing"] = True
 
         payload = {"urls": [{"raw_url": "cisco.com"}], "app_info": self._appinfo}
-        ret_val, response = self._make_rest_call_helper(ENDPOINT_QUERY_REPUTATION_V3, action_result, method="post", json=payload)
+        ret_val, response = self._make_rest_call_helper(
+            ENDPOINT_QUERY_REPUTATION_V3, action_result, method="post", json=payload
+        )
 
         self._appinfo["perf_testing"] = prev_perf_testing_val
 
@@ -490,7 +510,9 @@ class TalosIntelligenceConnector(BaseConnector):
         if phantom.is_fail(taxonomy_ret_val):
             return action_result.get_status()
         # make rest call
-        ret_val, response = self._make_rest_call_helper(ENDPOINT_QUERY_REPUTATION_V3, action_result, method="post", json=payload)
+        ret_val, response = self._make_rest_call_helper(
+            ENDPOINT_QUERY_REPUTATION_V3, action_result, method="post", json=payload
+        )
         if phantom.is_fail(ret_val):
             return action_result.get_status()
 
@@ -518,8 +540,12 @@ class TalosIntelligenceConnector(BaseConnector):
                         continue
 
                     category = taxonomy["taxonomies"][tax_id]["name"]["en-us"]["text"]
-                    name = taxonomy["taxonomies"][tax_id]["entries"][entry_id]["name"]["en-us"]["text"]
-                    description = taxonomy["taxonomies"][tax_id]["entries"][entry_id]["description"]["en-us"]["text"]
+                    name = taxonomy["taxonomies"][tax_id]["entries"][entry_id]["name"]["en-us"][
+                        "text"
+                    ]
+                    description = taxonomy["taxonomies"][tax_id]["entries"][entry_id][
+                        "description"
+                    ]["en-us"]["text"]
 
                     if category == "Threat Levels":
                         threat_level = name
@@ -544,7 +570,9 @@ class TalosIntelligenceConnector(BaseConnector):
         if "taxonomy" in self._state and allow_cache:
             return 1, self._state["taxonomy"]
 
-        ret_val, response = self._make_rest_call_helper(ENDPOINT_QUERY_TAXONOMIES, action_result, method="post", json=payload)
+        ret_val, response = self._make_rest_call_helper(
+            ENDPOINT_QUERY_TAXONOMIES, action_result, method="post", json=payload
+        )
         self.debug_print("fetching taxonomy")
         if phantom.is_fail(ret_val):
             return action_result.get_status()
@@ -584,7 +612,9 @@ class TalosIntelligenceConnector(BaseConnector):
 
     def fetch_crls(self, cert):
         try:
-            crl_distribution_points = cert.extensions.get_extension_for_oid(x509.ExtensionOID.CRL_DISTRIBUTION_POINTS).value
+            crl_distribution_points = cert.extensions.get_extension_for_oid(
+                x509.ExtensionOID.CRL_DISTRIBUTION_POINTS
+            ).value
 
             crl_urls = []
 
