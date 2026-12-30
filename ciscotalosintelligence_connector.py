@@ -39,7 +39,7 @@ from phantom.action_result import ActionResult
 from phantom.base_connector import BaseConnector
 from phantom_common.install_info import is_dev_env
 
-from ciscotalosintelligence_consts import *
+import ciscotalosintelligence_consts as consts
 
 
 class RetVal(tuple):
@@ -245,7 +245,7 @@ class TalosIntelligenceConnector(BaseConnector):
 
         retryable_error_codes = {2, 4, 8, 9, 13, 14}
 
-        if retry < MAX_REQUEST_RETRIES:
+        if retry < consts.MAX_REQUEST_RETRIES:
             if r.headers.get("grpc-status", 0) in retryable_error_codes:
                 err_msg = r.headers.get("grpc-message", "Error")
                 return (
@@ -300,7 +300,7 @@ class TalosIntelligenceConnector(BaseConnector):
         url = self._base_url + endpoint
 
         delay = 0.25
-        for i in range(MAX_CONNECTION_RETIRIES):
+        for i in range(consts.MAX_CONNECTION_RETIRIES):
             try:
                 request_func = getattr(self.client, method)
 
@@ -339,13 +339,13 @@ class TalosIntelligenceConnector(BaseConnector):
                 http2=True,
                 verify=config.get("verify_server_cert", True),
                 cert=temp_file_path,
-                timeout=MAX_REQUEST_TIMEOUT,
+                timeout=consts.MAX_REQUEST_TIMEOUT,
             )
 
             if os.path.exists(temp_file_path):
                 os.remove(temp_file_path)
 
-            if i == MAX_CONNECTION_RETIRIES - 1:
+            if i == consts.MAX_CONNECTION_RETIRIES - 1:
                 return RetVal(
                     action_result.set_status(
                         phantom.APP_ERROR,
@@ -356,14 +356,14 @@ class TalosIntelligenceConnector(BaseConnector):
 
     def _make_rest_call_helper(self, *args, **kwargs):
         request_delay = 0.25
-        max_processing_time = time.time() + MAX_REQUEST_TIMEOUT
-        for i in range(MAX_REQUEST_RETRIES + 1):
+        max_processing_time = time.time() + consts.MAX_REQUEST_TIMEOUT
+        for i in range(consts.MAX_REQUEST_RETRIES + 1):
             if time.time() > max_processing_time:
                 action_result = args[1]
                 return (
                     action_result.set_status(
                         phantom.APP_ERROR,
-                        f"Max request timeout of {MAX_REQUEST_TIMEOUT}s exceeded",
+                        f"Max request timeout of {consts.MAX_REQUEST_TIMEOUT}s exceeded",
                     ),
                     None,
                 )
@@ -386,7 +386,7 @@ class TalosIntelligenceConnector(BaseConnector):
 
         payload = {"urls": [{"raw_url": "cisco.com"}], "app_info": self._appinfo}
         ret_val, response = self._make_rest_call_helper(
-            ENDPOINT_QUERY_REPUTATION_V3, action_result, method="post", json=payload
+            consts.ENDPOINT_QUERY_REPUTATION_V3, action_result, method="post", json=payload
         )
 
         self._appinfo["perf_testing"] = prev_perf_testing_val
@@ -511,7 +511,7 @@ class TalosIntelligenceConnector(BaseConnector):
             return action_result.get_status()
         # make rest call
         ret_val, response = self._make_rest_call_helper(
-            ENDPOINT_QUERY_REPUTATION_V3, action_result, method="post", json=payload
+            consts.ENDPOINT_QUERY_REPUTATION_V3, action_result, method="post", json=payload
         )
         if phantom.is_fail(ret_val):
             return action_result.get_status()
@@ -571,7 +571,7 @@ class TalosIntelligenceConnector(BaseConnector):
             return 1, self._state["taxonomy"]
 
         ret_val, response = self._make_rest_call_helper(
-            ENDPOINT_QUERY_TAXONOMIES, action_result, method="post", json=payload
+            consts.ENDPOINT_QUERY_TAXONOMIES, action_result, method="post", json=payload
         )
         self.debug_print("fetching taxonomy")
         if phantom.is_fail(ret_val):
@@ -688,7 +688,7 @@ class TalosIntelligenceConnector(BaseConnector):
                 http2=True,
                 verify=config.get("verify_server_cert", True),
                 cert=temp_file_path,
-                timeout=MAX_REQUEST_TIMEOUT,
+                timeout=consts.MAX_REQUEST_TIMEOUT,
             )
         except Exception as e:
             self.debug_print(f"Could not connect to server because of {e}")
