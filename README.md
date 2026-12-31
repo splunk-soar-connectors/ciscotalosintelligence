@@ -1,7 +1,7 @@
 # Cisco Talos Intelligence
 
 Publisher: Splunk <br>
-Connector Version: 1.1.0 <br>
+Connector Version: 1.1.1 <br>
 Product Vendor: Cisco <br>
 Product Name: Talos Intelligence <br>
 Minimum Product Version: 7.0.0
