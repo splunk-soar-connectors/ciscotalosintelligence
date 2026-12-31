@@ -4,7 +4,7 @@ Publisher: Splunk <br>
 Connector Version: 1.1.0 <br>
 Product Vendor: Cisco <br>
 Product Name: Talos Intelligence <br>
-Minimum Product Version: 6.2.2
+Minimum Product Version: 7.0.0
 
 This app provides investigative actions for Cisco Talos Intelligence. It is only supported on Splunk SOAR Cloud, and it is not supported for FedRAMP customers.
 
