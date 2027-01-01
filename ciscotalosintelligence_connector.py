@@ -1,4 +1,4 @@
-# File: ciscotalosintelligence_connector.py
+# This source file is ciscotalosintelligence_connector.py.
 #
 # Copyright (c) 2026 Splunk Inc.
 #
